@@ -1,0 +1,1293 @@
+import { useState, useEffect, useCallback, useMemo, createContext, useContext, useRef } from "react";
+
+// ==================== TYPES ====================
+interface Product {
+  id: number;
+  name: string;
+  price: number;
+  originalPrice?: number;
+  category: string;
+  subcategory: string;
+  image: string;
+  images: string[];
+  rating: number;
+  reviewCount: number;
+  description: string;
+  features: string[];
+  inStock: boolean;
+  badge?: string;
+  reviews: Review[];
+}
+
+interface Review {
+  id: number;
+  author: string;
+  rating: number;
+  date: string;
+  title: string;
+  content: string;
+  helpful: number;
+  verified: boolean;
+}
+
+interface CartItem {
+  product: Product;
+  quantity: number;
+}
+
+interface CartContextType {
+  items: CartItem[];
+  addToCart: (product: Product, quantity?: number) => void;
+  removeFromCart: (productId: number) => void;
+  updateQuantity: (productId: number, quantity: number) => void;
+  clearCart: () => void;
+  totalItems: number;
+  totalPrice: number;
+  isCartOpen: boolean;
+  setIsCartOpen: (open: boolean) => void;
+}
+
+// ==================== DEMO DATA ====================
+const generateReviews = (count: number): Review[] => {
+  const names = ["Sarah M.", "James K.", "Emily R.", "Michael T.", "Lisa W.", "David C.", "Anna P.", "Robert H.", "Jessica L.", "Chris B."];
+  const titles = ["Absolutely love it!", "Great quality", "Exceeded expectations", "Perfect for daily use", "Highly recommend", "Good value", "Just what I needed", "Impressive quality", "Will buy again", "Fantastic product"];
+  const contents = [
+    "This product exceeded all my expectations. The quality is outstanding and it looks even better in person. Highly recommended!",
+    "I've been using this for a few weeks now and I'm very impressed. The build quality is excellent and it performs flawlessly.",
+    "Great value for the price. Shipping was fast and the product arrived in perfect condition. Very happy with my purchase.",
+    "I bought this as a gift and the recipient absolutely loved it. The packaging was beautiful too. Will definitely shop here again.",
+    "After researching many options, I'm glad I chose this one. It's well-made, functional, and looks premium. Five stars!",
+    "The attention to detail on this product is remarkable. You can tell it's been thoughtfully designed. Very satisfied customer here.",
+    "I was hesitant at first but this turned out to be one of my best purchases. The quality-to-price ratio is unbeatable.",
+    "Excellent product! It arrived quickly and was exactly as described. The materials feel premium and durable.",
+  ];
+  
+  return Array.from({ length: count }, (_, i) => ({
+    id: i + 1,
+    author: names[i % names.length],
+    rating: Math.random() > 0.2 ? 5 : Math.random() > 0.3 ? 4 : 3,
+    date: new Date(Date.now() - Math.random() * 90 * 24 * 60 * 60 * 1000).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }),
+    title: titles[i % titles.length],
+    content: contents[i % contents.length],
+    helpful: Math.floor(Math.random() * 50),
+    verified: Math.random() > 0.2,
+  }));
+};
+
+const products: Product[] = [
+  {
+    id: 1, name: "Premium Wireless Headphones", price: 149.99, originalPrice: 199.99, category: "Electronics", subcategory: "Audio",
+    image: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1583394838336-acd977736f90?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1487215078519-e21cc028cb29?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1524678606370-a47ad25cb82a?w=800&h=800&fit=crop"],
+    rating: 4.8, reviewCount: 124, description: "Experience crystal-clear audio with our Premium Wireless Headphones. Featuring active noise cancellation, 30-hour battery life, and ultra-comfortable memory foam ear cushions. Perfect for music lovers, professionals, and commuters alike.",
+    features: ["Active Noise Cancellation", "30-hour battery life", "Bluetooth 5.3", "Memory foam cushions", "Foldable design", "Built-in microphone"],
+    inStock: true, badge: "Best Seller", reviews: generateReviews(8),
+  },
+  {
+    id: 2, name: "Artisan Ceramic Mug Set", price: 39.99, category: "Home & Kitchen", subcategory: "Drinkware",
+    image: "https://images.unsplash.com/photo-1514228742587-6b1558fcca3d?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1514228742587-6b1558fcca3d?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1544787219-7f47ccb76574?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1572490122747-3968b75cc699?w=800&h=800&fit=crop"],
+    rating: 4.6, reviewCount: 89, description: "Handcrafted ceramic mug set of 4, each uniquely glazed with earthy tones. Microwave and dishwasher safe. These artisan mugs bring warmth and character to your morning coffee ritual.",
+    features: ["Set of 4 mugs", "Handcrafted ceramic", "Microwave safe", "Dishwasher safe", "12oz capacity", "Unique glaze patterns"],
+    inStock: true, badge: "New Arrival", reviews: generateReviews(6),
+  },
+  {
+    id: 3, name: "Organic Cotton Throw Blanket", price: 79.99, originalPrice: 99.99, category: "Home & Kitchen", subcategory: "Textiles",
+    image: "https://images.unsplash.com/photo-1555041469-a586c61ea9bc?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1555041469-a586c61ea9bc?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1616627561950-9f746e330187?w=800&h=800&fit=crop"],
+    rating: 4.9, reviewCount: 203, description: "Luxuriously soft organic cotton throw blanket, perfect for cozy evenings. GOTS certified organic, sustainably sourced, and beautifully woven with a herringbone pattern.",
+    features: ["100% organic cotton", "GOTS certified", "60x80 inches", "Herringbone weave", "Machine washable", "Hypoallergenic"],
+    inStock: true, reviews: generateReviews(10),
+  },
+  {
+    id: 4, name: "Smart Fitness Watch", price: 249.99, category: "Electronics", subcategory: "Wearables",
+    image: "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1546868871-af0de0ae72be?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1508685096489-7aacd43bd3b1?w=800&h=800&fit=crop"],
+    rating: 4.7, reviewCount: 156, description: "Track your fitness journey with precision. Features heart rate monitoring, GPS tracking, sleep analysis, and 50+ workout modes. Water resistant to 50m with a stunning AMOLED display.",
+    features: ["AMOLED display", "Heart rate monitor", "Built-in GPS", "50+ workout modes", "7-day battery life", "Water resistant 50m"],
+    inStock: true, badge: "Trending", reviews: generateReviews(9),
+  },
+  {
+    id: 5, name: "Japanese Chef Knife", price: 129.99, originalPrice: 159.99, category: "Home & Kitchen", subcategory: "Cutlery",
+    image: "https://images.unsplash.com/photo-1593618998160-e34014e67546?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1593618998160-e34014e67546?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1566454419290-57a64afe30ac?w=800&h=800&fit=crop"],
+    rating: 4.9, reviewCount: 78, description: "Professional-grade 8-inch Japanese chef knife forged from VG-10 Damascus steel. Features a stunning 67-layer pattern and an ergonomic pakkawood handle. The perfect tool for any home chef.",
+    features: ["VG-10 Damascus steel", "67-layer pattern", "8-inch blade", "Pakkawood handle", "Hand-sharpened edge", "Includes wooden sheath"],
+    inStock: true, reviews: generateReviews(7),
+  },
+  {
+    id: 6, name: "Minimalist Leather Wallet", price: 59.99, category: "Accessories", subcategory: "Wallets",
+    image: "https://images.unsplash.com/photo-1627123424574-724758594e93?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1627123424574-724758594e93?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1624222247344-550fb60583dc?w=800&h=800&fit=crop"],
+    rating: 4.5, reviewCount: 92, description: "Slim, elegant bifold wallet crafted from full-grain Italian leather. Features RFID blocking technology, 6 card slots, and a bill compartment. Ages beautifully with a rich patina over time.",
+    features: ["Full-grain Italian leather", "RFID blocking", "6 card slots", "Slim profile", "Gift box included", "Lifetime warranty"],
+    inStock: true, reviews: generateReviews(6),
+  },
+  {
+    id: 7, name: "Aromatherapy Candle Collection", price: 44.99, category: "Home & Kitchen", subcategory: "Décor",
+    image: "https://images.unsplash.com/photo-1602028915047-37269d1a73f7?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1602028915047-37269d1a73f7?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1603006905003-be475563bc59?w=800&h=800&fit=crop"],
+    rating: 4.7, reviewCount: 167, description: "Set of 3 hand-poured soy wax candles in Lavender Dreams, Vanilla Bean, and Eucalyptus Mint. Clean-burning with cotton wicks, each candle provides up to 45 hours of fragrance.",
+    features: ["100% soy wax", "Set of 3 scents", "45-hour burn time each", "Cotton wicks", "Reusable glass jars", "Phthalate-free"],
+    inStock: true, badge: "Best Seller", reviews: generateReviews(8),
+  },
+  {
+    id: 8, name: "Portable Bluetooth Speaker", price: 89.99, originalPrice: 119.99, category: "Electronics", subcategory: "Audio",
+    image: "https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1589003077984-894e133dabab?w=800&h=800&fit=crop"],
+    rating: 4.6, reviewCount: 211, description: "Powerful 360° sound in a compact, waterproof design. Features 20-hour battery life, deep bass technology, and multi-speaker pairing. Perfect for outdoor adventures, pool parties, or home use.",
+    features: ["360° sound", "IPX7 waterproof", "20-hour battery", "Deep bass technology", "Multi-speaker pairing", "USB-C charging"],
+    inStock: true, reviews: generateReviews(10),
+  },
+  {
+    id: 9, name: "Yoga Mat Premium", price: 68.99, category: "Sports & Outdoors", subcategory: "Fitness",
+    image: "https://images.unsplash.com/photo-1601925260368-ae2f83cf8b7f?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1601925260368-ae2f83cf8b7f?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?w=800&h=800&fit=crop"],
+    rating: 4.8, reviewCount: 134, description: "Professional-grade yoga mat with superior grip and cushioning. Made from eco-friendly natural rubber with a microfiber suede top. Non-slip even during hot yoga sessions.",
+    features: ["Natural rubber base", "Microfiber suede top", "6mm thickness", "Non-slip grip", "Eco-friendly materials", "Includes carry strap"],
+    inStock: true, badge: "New Arrival", reviews: generateReviews(7),
+  },
+  {
+    id: 10, name: "Stainless Steel Water Bottle", price: 34.99, category: "Sports & Outdoors", subcategory: "Hydration",
+    image: "https://images.unsplash.com/photo-1602143407151-7111542de6e8?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1602143407151-7111542de6e8?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1570831739435-6601aa3fa4fb?w=800&h=800&fit=crop"],
+    rating: 4.5, reviewCount: 298, description: "Double-wall vacuum insulated bottle keeps drinks cold for 24 hours or hot for 12 hours. BPA-free, leak-proof, and available in a stunning matte finish. 32oz capacity.",
+    features: ["Double-wall insulation", "24hr cold / 12hr hot", "32oz capacity", "BPA-free", "Leak-proof lid", "Powder coat finish"],
+    inStock: true, reviews: generateReviews(10),
+  },
+  {
+    id: 11, name: "Leather Crossbody Bag", price: 119.99, originalPrice: 149.99, category: "Accessories", subcategory: "Bags",
+    image: "https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1590874103328-eac38a683ce7?w=800&h=800&fit=crop"],
+    rating: 4.7, reviewCount: 87, description: "Versatile crossbody bag crafted from premium pebbled leather. Features adjustable strap, multiple compartments, and antique brass hardware. Perfect for everyday elegance.",
+    features: ["Premium pebbled leather", "Adjustable strap", "Multiple compartments", "Antique brass hardware", "Interior zip pocket", "Dust bag included"],
+    inStock: true, reviews: generateReviews(6),
+  },
+  {
+    id: 12, name: "Indoor Herb Garden Kit", price: 49.99, category: "Home & Kitchen", subcategory: "Garden",
+    image: "https://images.unsplash.com/photo-1416879595882-3373a0480b5b?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1416879595882-3373a0480b5b?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1466692476868-aef1dfb1e735?w=800&h=800&fit=crop"],
+    rating: 4.4, reviewCount: 156, description: "Grow fresh herbs year-round with this elegant indoor garden kit. Includes self-watering planter, organic soil, and seeds for basil, mint, cilantro, and parsley. LED grow light included.",
+    features: ["Self-watering planter", "LED grow light", "4 herb seed varieties", "Organic soil included", "Bamboo base", "Complete starter kit"],
+    inStock: true, reviews: generateReviews(8),
+  },
+  {
+    id: 13, name: "Classic Sunglasses", price: 89.99, category: "Accessories", subcategory: "Eyewear",
+    image: "https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1511499767150-a48a237f0083?w=800&h=800&fit=crop"],
+    rating: 4.6, reviewCount: 143, description: "Timeless aviator-style sunglasses with polarized lenses and lightweight titanium frames. UV400 protection ensures your eyes stay protected while you look effortlessly cool.",
+    features: ["Polarized lenses", "UV400 protection", "Titanium frames", "Spring hinges", "Includes hard case", "Microfiber cloth included"],
+    inStock: true, reviews: generateReviews(7),
+  },
+  {
+    id: 14, name: "Mechanical Keyboard", price: 159.99, originalPrice: 189.99, category: "Electronics", subcategory: "Peripherals",
+    image: "https://images.unsplash.com/photo-1541140532154-b024d705b90a?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1541140532154-b024d705b90a?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?w=800&h=800&fit=crop"],
+    rating: 4.8, reviewCount: 98, description: "Premium mechanical keyboard with hot-swappable switches, per-key RGB lighting, and a solid aluminum frame. Gasket-mounted for a satisfying typing experience. Compatible with Mac and PC.",
+    features: ["Hot-swappable switches", "Per-key RGB lighting", "Aluminum frame", "Gasket mount", "USB-C connection", "Mac/PC compatible"],
+    inStock: true, badge: "Trending", reviews: generateReviews(7),
+  },
+  {
+    id: 15, name: "Scented Soy Candle - Ocean Breeze", price: 24.99, category: "Home & Kitchen", subcategory: "Décor",
+    image: "https://images.unsplash.com/photo-1543006282-a22760e45e5c?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1543006282-a22760e45e5c?w=800&h=800&fit=crop"],
+    rating: 4.3, reviewCount: 67, description: "Transport yourself to the coast with this hand-poured soy candle. Notes of sea salt, driftwood, and white tea create a refreshing, calming atmosphere in any room.",
+    features: ["100% soy wax", "Cotton wick", "50-hour burn time", "Hand-poured", "Recyclable glass jar", "Non-toxic"],
+    inStock: true, reviews: generateReviews(5),
+  },
+  {
+    id: 16, name: "Running Shoes Pro", price: 139.99, originalPrice: 169.99, category: "Sports & Outdoors", subcategory: "Footwear",
+    image: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600&h=600&fit=crop",
+    images: ["https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1606107557195-0e29a4b5b4aa?w=800&h=800&fit=crop", "https://images.unsplash.com/photo-1539185441755-769473a23570?w=800&h=800&fit=crop"],
+    rating: 4.7, reviewCount: 189, description: "Engineered for performance with responsive cushioning and breathable mesh upper. Carbon fiber plate provides energy return for your fastest miles. Suitable for road running and light trails.",
+    features: ["Carbon fiber plate", "Responsive cushioning", "Breathable mesh", "Lightweight design", "Durable rubber outsole", "Reflective details"],
+    inStock: true, reviews: generateReviews(9),
+  },
+];
+
+const categories = ["All", "Electronics", "Home & Kitchen", "Accessories", "Sports & Outdoors"];
+
+const collections = [
+  { name: "Summer Essentials", description: "Stay cool and stylish", image: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&h=400&fit=crop", color: "from-amber-500 to-orange-600" },
+  { name: "Home Comfort", description: "Transform your space", image: "https://images.unsplash.com/photo-1616046229478-9901c5536a45?w=800&h=400&fit=crop", color: "from-emerald-500 to-teal-600" },
+  { name: "Tech Innovation", description: "Future at your fingertips", image: "https://images.unsplash.com/photo-1519389950473-47ba0277781c?w=800&h=400&fit=crop", color: "from-violet-500 to-purple-600" },
+];
+
+// ==================== CART CONTEXT ====================
+const CartContext = createContext<CartContextType | null>(null);
+
+const useCart = () => {
+  const ctx = useContext(CartContext);
+  if (!ctx) throw new Error("useCart must be within CartProvider");
+  return ctx;
+};
+
+const CartProvider = ({ children }: { children: React.ReactNode }) => {
+  const [items, setItems] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem("storemart-cart");
+      return saved ? JSON.parse(saved) : [];
+    } catch { return []; }
+  });
+  const [isCartOpen, setIsCartOpen] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem("storemart-cart", JSON.stringify(items));
+  }, [items]);
+
+  const addToCart = useCallback((product: Product, quantity = 1) => {
+    setItems(prev => {
+      const existing = prev.find(i => i.product.id === product.id);
+      if (existing) return prev.map(i => i.product.id === product.id ? { ...i, quantity: i.quantity + quantity } : i);
+      return [...prev, { product, quantity }];
+    });
+    setIsCartOpen(true);
+  }, []);
+
+  const removeFromCart = useCallback((productId: number) => {
+    setItems(prev => prev.filter(i => i.product.id !== productId));
+  }, []);
+
+  const updateQuantity = useCallback((productId: number, quantity: number) => {
+    if (quantity <= 0) { removeFromCart(productId); return; }
+    setItems(prev => prev.map(i => i.product.id === productId ? { ...i, quantity } : i));
+  }, [removeFromCart]);
+
+  const clearCart = useCallback(() => setItems([]), []);
+
+  const totalItems = useMemo(() => items.reduce((s, i) => s + i.quantity, 0), [items]);
+  const totalPrice = useMemo(() => items.reduce((s, i) => s + i.product.price * i.quantity, 0), [items]);
+
+  return (
+    <CartContext.Provider value={{ items, addToCart, removeFromCart, updateQuantity, clearCart, totalItems, totalPrice, isCartOpen, setIsCartOpen }}>
+      {children}
+    </CartContext.Provider>
+  );
+};
+
+// ==================== COMPONENTS ====================
+
+// Star Rating Component
+const StarRating = ({ rating, size = "sm" }: { rating: number; size?: "sm" | "md" | "lg" }) => {
+  const sizeClass = size === "lg" ? "w-6 h-6" : size === "md" ? "w-5 h-5" : "w-4 h-4";
+  return (
+    <div className="flex items-center gap-0.5">
+      {[1, 2, 3, 4, 5].map(star => (
+        <svg key={star} className={`${sizeClass} ${star <= Math.round(rating) ? "text-amber-400" : "text-gray-200"}`} fill="currentColor" viewBox="0 0 20 20">
+          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+        </svg>
+      ))}
+    </div>
+  );
+};
+
+// Navigation
+const Navigation = ({ currentPage, setCurrentPage, setSelectedProduct }: { currentPage: string; setCurrentPage: (p: string) => void; setSelectedProduct: (p: Product | null) => void }) => {
+  const { totalItems, setIsCartOpen } = useCart();
+  const [scrolled, setScrolled] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => setScrolled(window.scrollY > 20);
+    window.addEventListener("scroll", handleScroll);
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  return (
+    <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ${scrolled ? "bg-white/95 backdrop-blur-lg shadow-lg shadow-gray-100/50" : "bg-white"}`}>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-16 md:h-20">
+          <button onClick={() => { setCurrentPage("home"); setSelectedProduct(null); }} className="flex items-center gap-2 group">
+            <div className="w-9 h-9 md:w-10 md:h-10 bg-gradient-to-br from-indigo-600 to-purple-600 rounded-xl flex items-center justify-center shadow-lg shadow-indigo-200 group-hover:shadow-indigo-300 transition-shadow">
+              <span className="text-white font-bold text-lg">S</span>
+            </div>
+            <span className="text-xl md:text-2xl font-bold bg-gradient-to-r from-gray-900 to-gray-600 bg-clip-text text-transparent tracking-tight">Storemart</span>
+          </button>
+          
+          <div className="hidden md:flex items-center gap-8">
+            {["home", "shop"].map(page => (
+              <button key={page} onClick={() => { setCurrentPage(page); setSelectedProduct(null); }}
+                className={`text-sm font-medium tracking-wide uppercase transition-colors relative ${currentPage === page ? "text-indigo-600" : "text-gray-500 hover:text-gray-900"}`}>
+                {page}
+                {currentPage === page && <span className="absolute -bottom-1 left-0 right-0 h-0.5 bg-indigo-600 rounded-full" />}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button onClick={() => setIsCartOpen(true)} className="relative p-2 rounded-xl hover:bg-gray-100 transition-colors group">
+              <svg className="w-6 h-6 text-gray-700 group-hover:text-indigo-600 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+              </svg>
+              {totalItems > 0 && (
+                <span className="absolute -top-1 -right-1 w-5 h-5 bg-indigo-600 text-white text-xs font-bold rounded-full flex items-center justify-center animate-bounce">{totalItems}</span>
+              )}
+            </button>
+            <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="md:hidden p-2 rounded-xl hover:bg-gray-100 transition-colors">
+              <svg className="w-6 h-6 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                {mobileMenuOpen ? <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /> : <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />}
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      {mobileMenuOpen && (
+        <div className="md:hidden bg-white border-t border-gray-100 animate-fadeIn">
+          <div className="px-4 py-3 space-y-1">
+            {["home", "shop"].map(page => (
+              <button key={page} onClick={() => { setCurrentPage(page); setSelectedProduct(null); setMobileMenuOpen(false); }}
+                className={`block w-full text-left px-4 py-3 rounded-xl text-sm font-medium capitalize transition-colors ${currentPage === page ? "bg-indigo-50 text-indigo-600" : "text-gray-600 hover:bg-gray-50"}`}>
+                {page}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </nav>
+  );
+};
+
+// Product Card
+const ProductCard = ({ product, onClick }: { product: Product; onClick: () => void }) => {
+  const { addToCart } = useCart();
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+
+  return (
+    <div className="group bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-500 border border-gray-100 hover:border-gray-200 cursor-pointer transform hover:-translate-y-1"
+      onMouseEnter={() => setIsHovered(true)} onMouseLeave={() => setIsHovered(false)} onClick={onClick}>
+      <div className="relative aspect-square overflow-hidden bg-gray-50">
+        <img src={product.image} alt={product.name} onLoad={() => setImageLoaded(true)}
+          className={`w-full h-full object-cover transition-all duration-700 ${isHovered ? "scale-110" : "scale-100"} ${imageLoaded ? "opacity-100" : "opacity-0"}`} />
+        {!imageLoaded && <div className="absolute inset-0 bg-gray-100 animate-pulse" />}
+        {product.badge && (
+          <span className="absolute top-3 left-3 px-3 py-1 bg-indigo-600 text-white text-xs font-semibold rounded-full shadow-lg">{product.badge}</span>
+        )}
+        {product.originalPrice && (
+          <span className="absolute top-3 right-3 px-3 py-1 bg-rose-500 text-white text-xs font-semibold rounded-full shadow-lg">
+            -{Math.round((1 - product.price / product.originalPrice) * 100)}%
+          </span>
+        )}
+        <button onClick={e => { e.stopPropagation(); addToCart(product); }}
+          className={`absolute bottom-3 right-3 w-11 h-11 bg-white rounded-full flex items-center justify-center shadow-lg transition-all duration-300 hover:bg-indigo-600 hover:text-white text-gray-700 ${isHovered ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"}`}>
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+          </svg>
+        </button>
+      </div>
+      <div className="p-4 md:p-5">
+        <p className="text-xs font-medium text-indigo-600 uppercase tracking-wider mb-1">{product.category}</p>
+        <h3 className="text-sm md:text-base font-semibold text-gray-900 mb-2 line-clamp-2 group-hover:text-indigo-600 transition-colors">{product.name}</h3>
+        <div className="flex items-center gap-2 mb-3">
+          <StarRating rating={product.rating} />
+          <span className="text-xs text-gray-400">({product.reviewCount})</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-lg font-bold text-gray-900">${product.price.toFixed(2)}</span>
+          {product.originalPrice && <span className="text-sm text-gray-400 line-through">${product.originalPrice.toFixed(2)}</span>}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Slide-out Cart
+const SlideOutCart = ({ onCheckout }: { onCheckout: () => void }) => {
+  const { items, removeFromCart, updateQuantity, totalPrice, isCartOpen, setIsCartOpen } = useCart();
+
+  if (!isCartOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-[100]">
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity" onClick={() => setIsCartOpen(false)} />
+      <div className="absolute right-0 top-0 bottom-0 w-full max-w-md bg-white shadow-2xl flex flex-col animate-slideIn">
+        <div className="flex items-center justify-between p-6 border-b border-gray-100">
+          <h2 className="text-xl font-bold text-gray-900">Shopping Cart</h2>
+          <button onClick={() => setIsCartOpen(false)} className="p-2 rounded-xl hover:bg-gray-100 transition-colors">
+            <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        
+        <div className="flex-1 overflow-y-auto p-6">
+          {items.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-full text-center">
+              <svg className="w-20 h-20 text-gray-200 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+              </svg>
+              <p className="text-gray-500 font-medium">Your cart is empty</p>
+              <p className="text-sm text-gray-400 mt-1">Add some products to get started</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {items.map(item => (
+                <div key={item.product.id} className="flex gap-4 p-3 rounded-xl bg-gray-50 hover:bg-gray-100 transition-colors">
+                  <img src={item.product.image} alt={item.product.name} className="w-20 h-20 object-cover rounded-lg" />
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-semibold text-gray-900 truncate">{item.product.name}</h4>
+                    <p className="text-sm font-bold text-indigo-600 mt-1">${item.product.price.toFixed(2)}</p>
+                    <div className="flex items-center gap-2 mt-2">
+                      <button onClick={() => updateQuantity(item.product.id, item.quantity - 1)} className="w-7 h-7 rounded-lg bg-white border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-sm font-medium">−</button>
+                      <span className="text-sm font-semibold w-6 text-center">{item.quantity}</span>
+                      <button onClick={() => updateQuantity(item.product.id, item.quantity + 1)} className="w-7 h-7 rounded-lg bg-white border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 text-sm font-medium">+</button>
+                    </div>
+                  </div>
+                  <button onClick={() => removeFromCart(item.product.id)} className="self-start p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {items.length > 0 && (
+          <div className="p-6 border-t border-gray-100 bg-gray-50/50">
+            <div className="flex justify-between items-center mb-4">
+              <span className="text-gray-600 font-medium">Subtotal</span>
+              <span className="text-xl font-bold text-gray-900">${totalPrice.toFixed(2)}</span>
+            </div>
+            <p className="text-xs text-gray-400 mb-4">Shipping and taxes calculated at checkout</p>
+            <button onClick={() => { setIsCartOpen(false); onCheckout(); }}
+              className="w-full py-3.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-semibold rounded-xl shadow-lg shadow-indigo-200 hover:shadow-indigo-300 transition-all hover:scale-[1.02] active:scale-[0.98]">
+              Checkout — ${totalPrice.toFixed(2)}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Home Page
+const HomePage = ({ setCurrentPage, setSelectedProduct }: { setCurrentPage: (p: string) => void; setSelectedProduct: (p: Product) => void }) => {
+  const { addToCart } = useCart();
+  const featuredProducts = products.filter(p => p.badge === "Best Seller" || p.badge === "Trending");
+  const newArrivals = products.filter(p => p.badge === "New Arrival");
+  const topRated = [...products].sort((a, b) => b.rating - a.rating).slice(0, 4);
+
+  return (
+    <div className="min-h-screen">
+      {/* Hero */}
+      <section className="relative min-h-[90vh] flex items-center overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-br from-indigo-50 via-white to-purple-50" />
+        <div className="absolute top-20 right-0 w-96 h-96 bg-indigo-200/30 rounded-full blur-3xl" />
+        <div className="absolute bottom-20 left-0 w-80 h-80 bg-purple-200/30 rounded-full blur-3xl" />
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 md:py-32">
+          <div className="grid md:grid-cols-2 gap-12 items-center">
+            <div className="space-y-8">
+              <div className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-50 border border-indigo-100 rounded-full text-indigo-600 text-sm font-medium">
+                <span className="w-2 h-2 bg-indigo-600 rounded-full animate-pulse" />
+                New Collection Available
+              </div>
+              <h1 className="text-5xl md:text-7xl font-bold text-gray-900 leading-tight tracking-tight">
+                Discover
+                <span className="block bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">Premium Quality</span>
+                Essentials
+              </h1>
+              <p className="text-lg md:text-xl text-gray-500 leading-relaxed max-w-lg">
+                Curated collection of premium products for your everyday life. Quality craftsmanship meets modern design.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-4">
+                <button onClick={() => setCurrentPage("shop")}
+                  className="px-8 py-4 bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-semibold rounded-xl shadow-lg shadow-indigo-200 hover:shadow-xl hover:shadow-indigo-300 transition-all hover:scale-105 active:scale-95 text-center">
+                  Shop Now
+                </button>
+                <button onClick={() => setCurrentPage("shop")}
+                  className="px-8 py-4 bg-white text-gray-700 font-semibold rounded-xl border-2 border-gray-200 hover:border-indigo-300 hover:text-indigo-600 transition-all text-center">
+                  Browse Collections
+                </button>
+              </div>
+              <div className="flex items-center gap-8 pt-4">
+                <div><span className="text-2xl font-bold text-gray-900">10K+</span><p className="text-sm text-gray-400">Happy Customers</p></div>
+                <div className="w-px h-10 bg-gray-200" />
+                <div><span className="text-2xl font-bold text-gray-900">500+</span><p className="text-sm text-gray-400">Products</p></div>
+                <div className="w-px h-10 bg-gray-200" />
+                <div><span className="text-2xl font-bold text-gray-900">4.9</span><p className="text-sm text-gray-400">Avg Rating</p></div>
+              </div>
+            </div>
+            <div className="relative hidden md:block">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-4">
+                  <img src={products[0].image} alt="" className="rounded-2xl shadow-2xl w-full aspect-square object-cover transform hover:scale-105 transition-transform duration-500" />
+                  <img src={products[6].image} alt="" className="rounded-2xl shadow-xl w-full aspect-[4/3] object-cover transform hover:scale-105 transition-transform duration-500" />
+                </div>
+                <div className="space-y-4 pt-8">
+                  <img src={products[3].image} alt="" className="rounded-2xl shadow-xl w-full aspect-[4/3] object-cover transform hover:scale-105 transition-transform duration-500" />
+                  <img src={products[5].image} alt="" className="rounded-2xl shadow-2xl w-full aspect-square object-cover transform hover:scale-105 transition-transform duration-500" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Featured Collections */}
+      <section className="py-20 md:py-28 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-14">
+            <h2 className="text-3xl md:text-4xl font-bold text-gray-900 tracking-tight">Featured Collections</h2>
+            <p className="text-gray-500 mt-3 text-lg">Explore our handpicked selections</p>
+          </div>
+          <div className="grid md:grid-cols-3 gap-6">
+            {collections.map((col, i) => (
+              <button key={i} onClick={() => setCurrentPage("shop")}
+                className="group relative h-64 md:h-80 rounded-2xl overflow-hidden shadow-lg hover:shadow-2xl transition-all duration-500 text-left">
+                <img src={col.image} alt={col.name} className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" />
+                <div className={`absolute inset-0 bg-gradient-to-t ${col.color} opacity-70 group-hover:opacity-80 transition-opacity`} />
+                <div className="absolute inset-0 flex flex-col justify-end p-6 md:p-8">
+                  <h3 className="text-2xl font-bold text-white mb-1">{col.name}</h3>
+                  <p className="text-white/80 text-sm">{col.description}</p>
+                  <span className="mt-4 inline-flex items-center text-white font-medium text-sm group-hover:translate-x-2 transition-transform">
+                    Shop Collection <svg className="w-4 h-4 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Top Rated Products */}
+      <section className="py-20 md:py-28 bg-gradient-to-b from-gray-50 to-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-end justify-between mb-10">
+            <div>
+              <h2 className="text-3xl md:text-4xl font-bold text-gray-900 tracking-tight">Top Rated</h2>
+              <p className="text-gray-500 mt-2">Our customers' favorites</p>
+            </div>
+            <button onClick={() => setCurrentPage("shop")} className="hidden sm:flex items-center gap-2 text-indigo-600 font-medium hover:text-indigo-700 transition-colors">
+              View All <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+            </button>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">
+            {topRated.map(product => (
+              <ProductCard key={product.id} product={product} onClick={() => { setSelectedProduct(product); setCurrentPage("product"); }} />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Featured & New Arrivals */}
+      <section className="py-20 md:py-28 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-end justify-between mb-10">
+            <div>
+              <h2 className="text-3xl md:text-4xl font-bold text-gray-900 tracking-tight">Trending Now</h2>
+              <p className="text-gray-500 mt-2">Best sellers and new arrivals</p>
+            </div>
+            <button onClick={() => setCurrentPage("shop")} className="hidden sm:flex items-center gap-2 text-indigo-600 font-medium hover:text-indigo-700 transition-colors">
+              View All <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+            </button>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">
+            {[...featuredProducts, ...newArrivals].slice(0, 8).map(product => (
+              <ProductCard key={product.id} product={product} onClick={() => { setSelectedProduct(product); setCurrentPage("product"); }} />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Promo Banner */}
+      <section className="py-20 md:py-28">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-indigo-600 to-purple-700 p-10 md:p-16">
+            <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full -translate-y-1/2 translate-x-1/2" />
+            <div className="absolute bottom-0 left-0 w-48 h-48 bg-white/10 rounded-full translate-y-1/2 -translate-x-1/2" />
+            <div className="relative text-center max-w-2xl mx-auto">
+              <h2 className="text-3xl md:text-5xl font-bold text-white mb-4">Get 20% Off Your First Order</h2>
+              <p className="text-indigo-100 text-lg mb-8">Sign up for our newsletter and receive an exclusive discount on your first purchase.</p>
+              <div className="flex flex-col sm:flex-row gap-3 max-w-md mx-auto">
+                <input type="email" placeholder="Enter your email" className="flex-1 px-5 py-3.5 rounded-xl bg-white/20 backdrop-blur border border-white/30 text-white placeholder-white/60 focus:outline-none focus:ring-2 focus:ring-white/50" />
+                <button className="px-8 py-3.5 bg-white text-indigo-600 font-semibold rounded-xl hover:bg-indigo-50 transition-colors shadow-lg">Subscribe</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Trust Badges */}
+      <section className="py-16 bg-gray-50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
+            {[
+              { icon: "🚚", title: "Free Shipping", desc: "On orders over $50" },
+              { icon: "🔄", title: "Easy Returns", desc: "30-day return policy" },
+              { icon: "🔒", title: "Secure Payment", desc: "100% secure checkout" },
+              { icon: "💬", title: "24/7 Support", desc: "We're here to help" },
+            ].map((item, i) => (
+              <div key={i} className="text-center">
+                <div className="text-3xl mb-3">{item.icon}</div>
+                <h3 className="font-semibold text-gray-900">{item.title}</h3>
+                <p className="text-sm text-gray-500 mt-1">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};
+
+// Shop Page
+const ShopPage = ({ setCurrentPage, setSelectedProduct }: { setCurrentPage: (p: string) => void; setSelectedProduct: (p: Product) => void }) => {
+  const [activeCategory, setActiveCategory] = useState("All");
+  const [sortBy, setSortBy] = useState("featured");
+  const [priceRange, setPriceRange] = useState<[number, number]>([0, 300]);
+  const [showFilters, setShowFilters] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const filteredProducts = useMemo(() => {
+    let result = products.filter(p => {
+      const categoryMatch = activeCategory === "All" || p.category === activeCategory;
+      const priceMatch = p.price >= priceRange[0] && p.price <= priceRange[1];
+      const searchMatch = searchQuery === "" || p.name.toLowerCase().includes(searchQuery.toLowerCase()) || p.category.toLowerCase().includes(searchQuery.toLowerCase());
+      return categoryMatch && priceMatch && searchMatch;
+    });
+
+    switch (sortBy) {
+      case "price-asc": result.sort((a, b) => a.price - b.price); break;
+      case "price-desc": result.sort((a, b) => b.price - a.price); break;
+      case "rating": result.sort((a, b) => b.rating - a.rating); break;
+      case "name": result.sort((a, b) => a.name.localeCompare(b.name)); break;
+      default: break;
+    }
+    return result;
+  }, [activeCategory, sortBy, priceRange, searchQuery]);
+
+  return (
+    <div className="min-h-screen bg-gray-50 pt-20 md:pt-24">
+      {/* Header */}
+      <div className="bg-white border-b border-gray-100">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-16">
+          <h1 className="text-3xl md:text-5xl font-bold text-gray-900 tracking-tight">Shop All Products</h1>
+          <p className="text-gray-500 mt-3 text-lg">Discover our curated selection of premium essentials</p>
+        </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Toolbar */}
+        <div className="flex flex-col md:flex-row gap-4 mb-8">
+          <div className="relative flex-1">
+            <svg className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input type="text" placeholder="Search products..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+              className="w-full pl-12 pr-4 py-3 bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm" />
+          </div>
+          <div className="flex gap-3">
+            <button onClick={() => setShowFilters(!showFilters)}
+              className={`px-5 py-3 rounded-xl border text-sm font-medium transition-colors flex items-center gap-2 ${showFilters ? "bg-indigo-50 border-indigo-200 text-indigo-600" : "bg-white border-gray-200 text-gray-700 hover:border-gray-300"}`}>
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
+              Filters
+            </button>
+            <select value={sortBy} onChange={e => setSortBy(e.target.value)}
+              className="px-5 py-3 bg-white border border-gray-200 rounded-xl text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer">
+              <option value="featured">Featured</option>
+              <option value="price-asc">Price: Low to High</option>
+              <option value="price-desc">Price: High to Low</option>
+              <option value="rating">Top Rated</option>
+              <option value="name">Name A-Z</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Category Pills */}
+        <div className="flex gap-2 mb-6 overflow-x-auto pb-2 scrollbar-hide">
+          {categories.map(cat => (
+            <button key={cat} onClick={() => setActiveCategory(cat)}
+              className={`px-5 py-2.5 rounded-full text-sm font-medium whitespace-nowrap transition-all ${activeCategory === cat ? "bg-indigo-600 text-white shadow-lg shadow-indigo-200" : "bg-white text-gray-600 border border-gray-200 hover:border-indigo-200 hover:text-indigo-600"}`}>
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        {/* Filters Panel */}
+        {showFilters && (
+          <div className="bg-white rounded-2xl border border-gray-100 p-6 mb-8 shadow-sm animate-fadeIn">
+            <h3 className="font-semibold text-gray-900 mb-4">Price Range</h3>
+            <div className="flex items-center gap-4">
+              <div className="flex-1">
+                <label className="text-xs text-gray-500 mb-1 block">Min Price</label>
+                <input type="number" value={priceRange[0]} onChange={e => setPriceRange([Number(e.target.value), priceRange[1]])}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <span className="text-gray-300 mt-5">—</span>
+              <div className="flex-1">
+                <label className="text-xs text-gray-500 mb-1 block">Max Price</label>
+                <input type="number" value={priceRange[1]} onChange={e => setPriceRange([priceRange[0], Number(e.target.value)])}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+            </div>
+            <input type="range" min={0} max={300} value={priceRange[1]} onChange={e => setPriceRange([priceRange[0], Number(e.target.value)])}
+              className="w-full mt-4 accent-indigo-600" />
+          </div>
+        )}
+
+        {/* Results Count */}
+        <p className="text-sm text-gray-500 mb-6">{filteredProducts.length} product{filteredProducts.length !== 1 ? "s" : ""} found</p>
+
+        {/* Product Grid */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
+          {filteredProducts.map(product => (
+            <ProductCard key={product.id} product={product} onClick={() => { setSelectedProduct(product); setCurrentPage("product"); }} />
+          ))}
+        </div>
+
+        {filteredProducts.length === 0 && (
+          <div className="text-center py-20">
+            <div className="text-6xl mb-4">🔍</div>
+            <h3 className="text-xl font-semibold text-gray-900 mb-2">No products found</h3>
+            <p className="text-gray-500">Try adjusting your search or filters</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Product Detail Page
+const ProductDetailPage = ({ product, setCurrentPage, setSelectedProduct }: { product: Product; setCurrentPage: (p: string) => void; setSelectedProduct: (p: Product) => void }) => {
+  const { addToCart } = useCart();
+  const [selectedImage, setSelectedImage] = useState(0);
+  const [quantity, setQuantity] = useState(1);
+  const [activeTab, setActiveTab] = useState<"description" | "reviews">("description");
+  const [addedToCart, setAddedToCart] = useState(false);
+
+  const handleAddToCart = () => {
+    addToCart(product, quantity);
+    setAddedToCart(true);
+    setTimeout(() => setAddedToCart(false), 2000);
+  };
+
+  const relatedProducts = products.filter(p => p.category === product.category && p.id !== product.id).slice(0, 4);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [product.id]);
+
+  return (
+    <div className="min-h-screen bg-white pt-20 md:pt-24">
+      {/* Breadcrumb */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+        <div className="flex items-center gap-2 text-sm text-gray-400">
+          <button onClick={() => setCurrentPage("home")} className="hover:text-indigo-600 transition-colors">Home</button>
+          <span>/</span>
+          <button onClick={() => setCurrentPage("shop")} className="hover:text-indigo-600 transition-colors">Shop</button>
+          <span>/</span>
+          <span className="text-gray-600">{product.name}</span>
+        </div>
+      </div>
+
+      {/* Product Section */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="grid md:grid-cols-2 gap-8 md:gap-16">
+          {/* Image Gallery */}
+          <div className="space-y-4">
+            <div className="relative aspect-square bg-gray-50 rounded-2xl overflow-hidden">
+              <img src={product.images[selectedImage]} alt={product.name} className="w-full h-full object-cover transition-opacity duration-300" />
+              {product.badge && (
+                <span className="absolute top-4 left-4 px-4 py-1.5 bg-indigo-600 text-white text-sm font-semibold rounded-full shadow-lg">{product.badge}</span>
+              )}
+            </div>
+            <div className="flex gap-3 overflow-x-auto pb-2">
+              {product.images.map((img, i) => (
+                <button key={i} onClick={() => setSelectedImage(i)}
+                  className={`flex-shrink-0 w-20 h-20 rounded-xl overflow-hidden border-2 transition-all ${i === selectedImage ? "border-indigo-600 shadow-lg" : "border-gray-200 hover:border-gray-300"}`}>
+                  <img src={img} alt="" className="w-full h-full object-cover" />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Product Info */}
+          <div className="space-y-6">
+            <div>
+              <p className="text-sm font-medium text-indigo-600 uppercase tracking-wider mb-2">{product.category}</p>
+              <h1 className="text-3xl md:text-4xl font-bold text-gray-900 tracking-tight">{product.name}</h1>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <StarRating rating={product.rating} size="md" />
+              <span className="text-sm text-gray-500">{product.rating} ({product.reviewCount} reviews)</span>
+            </div>
+
+            <div className="flex items-baseline gap-3">
+              <span className="text-3xl font-bold text-gray-900">${product.price.toFixed(2)}</span>
+              {product.originalPrice && (
+                <>
+                  <span className="text-xl text-gray-400 line-through">${product.originalPrice.toFixed(2)}</span>
+                  <span className="px-3 py-1 bg-green-100 text-green-700 text-sm font-semibold rounded-full">
+                    Save ${(product.originalPrice - product.price).toFixed(2)}
+                  </span>
+                </>
+              )}
+            </div>
+
+            <p className="text-gray-600 leading-relaxed">{product.description}</p>
+
+            <div className="border-t border-b border-gray-100 py-6 space-y-3">
+              <h3 className="text-sm font-semibold text-gray-900 uppercase tracking-wide">Key Features</h3>
+              <ul className="grid grid-cols-2 gap-2">
+                {product.features.map((f, i) => (
+                  <li key={i} className="flex items-center gap-2 text-sm text-gray-600">
+                    <svg className="w-4 h-4 text-indigo-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                    </svg>
+                    {f}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <div className="flex items-center border border-gray-200 rounded-xl">
+                <button onClick={() => setQuantity(Math.max(1, quantity - 1))} className="w-12 h-12 flex items-center justify-center text-gray-600 hover:bg-gray-50 transition-colors rounded-l-xl text-lg font-medium">−</button>
+                <span className="w-12 h-12 flex items-center justify-center font-semibold text-gray-900 border-x border-gray-200">{quantity}</span>
+                <button onClick={() => setQuantity(quantity + 1)} className="w-12 h-12 flex items-center justify-center text-gray-600 hover:bg-gray-50 transition-colors rounded-r-xl text-lg font-medium">+</button>
+              </div>
+              <button onClick={handleAddToCart}
+                className={`flex-1 py-3.5 font-semibold rounded-xl shadow-lg transition-all hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2 ${addedToCart ? "bg-green-500 text-white shadow-green-200" : "bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-indigo-200 hover:shadow-indigo-300"}`}>
+                {addedToCart ? (
+                  <><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg> Added to Cart</>
+                ) : (
+                  <><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" /></svg> Add to Cart</>
+                )}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-6 text-sm text-gray-500">
+              <span className="flex items-center gap-1.5"><span className="w-2 h-2 bg-green-500 rounded-full" /> In Stock</span>
+              <span>🚚 Free shipping over $50</span>
+              <span>🔄 30-day returns</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <div className="mt-16 md:mt-24">
+          <div className="flex border-b border-gray-200">
+            {["description", "reviews"].map(tab => (
+              <button key={tab} onClick={() => setActiveTab(tab as any)}
+                className={`px-6 py-4 text-sm font-medium capitalize transition-colors relative ${activeTab === tab ? "text-indigo-600" : "text-gray-500 hover:text-gray-700"}`}>
+                {tab === "reviews" ? `Reviews (${product.reviewCount})` : tab}
+                {activeTab === tab && <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600" />}
+              </button>
+            ))}
+          </div>
+
+          <div className="py-8">
+            {activeTab === "description" ? (
+              <div className="max-w-3xl space-y-4">
+                <p className="text-gray-600 leading-relaxed text-lg">{product.description}</p>
+                <div className="grid md:grid-cols-2 gap-6 mt-8">
+                  {product.features.map((f, i) => (
+                    <div key={i} className="flex items-start gap-3 p-4 bg-gray-50 rounded-xl">
+                      <svg className="w-5 h-5 text-indigo-500 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                      </svg>
+                      <span className="text-gray-700">{f}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="max-w-3xl space-y-6">
+                {/* Rating Summary */}
+                <div className="bg-gray-50 rounded-2xl p-6 flex flex-col md:flex-row items-center gap-6">
+                  <div className="text-center">
+                    <div className="text-5xl font-bold text-gray-900">{product.rating}</div>
+                    <StarRating rating={product.rating} size="lg" />
+                    <p className="text-sm text-gray-500 mt-1">{product.reviewCount} reviews</p>
+                  </div>
+                  <div className="flex-1 space-y-2 w-full">
+                    {[5, 4, 3, 2, 1].map(star => {
+                      const count = product.reviews.filter(r => r.rating === star).length;
+                      const pct = (count / product.reviews.length) * 100;
+                      return (
+                        <div key={star} className="flex items-center gap-3">
+                          <span className="text-sm text-gray-500 w-6">{star}★</span>
+                          <div className="flex-1 h-2.5 bg-gray-200 rounded-full overflow-hidden">
+                            <div className="h-full bg-amber-400 rounded-full transition-all" style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="text-sm text-gray-400 w-8">{count}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Individual Reviews */}
+                {product.reviews.map(review => (
+                  <div key={review.id} className="border-b border-gray-100 pb-6 last:border-0">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <div className="flex items-center gap-3 mb-1">
+                          <div className="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center text-indigo-600 text-sm font-bold">
+                            {review.author.charAt(0)}
+                          </div>
+                          <span className="font-semibold text-gray-900 text-sm">{review.author}</span>
+                          {review.verified && (
+                            <span className="px-2 py-0.5 bg-green-50 text-green-600 text-xs font-medium rounded-full flex items-center gap-1">
+                              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                              Verified
+                            </span>
+                          )}
+                        </div>
+                        <StarRating rating={review.rating} />
+                      </div>
+                      <span className="text-xs text-gray-400">{review.date}</span>
+                    </div>
+                    <h4 className="font-semibold text-gray-900 mt-3 mb-1">{review.title}</h4>
+                    <p className="text-sm text-gray-600 leading-relaxed">{review.content}</p>
+                    <button className="mt-3 text-xs text-gray-400 hover:text-gray-600 transition-colors flex items-center gap-1">
+                      👍 Helpful ({review.helpful})
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Related Products */}
+        {relatedProducts.length > 0 && (
+          <div className="mt-16 md:mt-24 pb-16">
+            <h2 className="text-2xl md:text-3xl font-bold text-gray-900 mb-8">You May Also Like</h2>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">
+              {relatedProducts.map(p => (
+                <ProductCard key={p.id} product={p} onClick={() => { setSelectedProduct(p); setCurrentPage("product"); }} />
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Checkout Page
+const CheckoutPage = ({ setCurrentPage }: { setCurrentPage: (p: string) => void }) => {
+  const { items, totalPrice, clearCart } = useCart();
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [orderPlaced, setOrderPlaced] = useState(false);
+  const [formData, setFormData] = useState({
+    email: "", firstName: "", lastName: "", address: "", city: "", state: "", zip: "", country: "US",
+    cardNumber: "", cardExpiry: "", cardCvc: "", cardName: "",
+  });
+
+  const handleInput = (field: string, value: string) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+  };
+
+  const shipping = totalPrice > 50 ? 0 : 5.99;
+  const tax = totalPrice * 0.08;
+  const orderTotal = totalPrice + shipping + tax;
+
+  const handlePlaceOrder = () => {
+    setOrderPlaced(true);
+    clearCart();
+  };
+
+  if (orderPlaced) {
+    return (
+      <div className="min-h-screen bg-gray-50 pt-20 md:pt-24 flex items-center justify-center">
+        <div className="max-w-md mx-auto text-center px-4">
+          <div className="w-24 h-24 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
+            <svg className="w-12 h-12 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+          <h1 className="text-3xl font-bold text-gray-900 mb-3">Order Confirmed! 🎉</h1>
+          <p className="text-gray-500 mb-2">Order #SM{Math.floor(100000 + Math.random() * 900000)}</p>
+          <p className="text-gray-500 mb-8">Thank you for shopping with Storemart. Your order will be shipped within 2-3 business days.</p>
+          <button onClick={() => setCurrentPage("shop")}
+            className="px-8 py-3.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-semibold rounded-xl shadow-lg hover:scale-105 transition-transform">
+            Continue Shopping
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <div className="min-h-screen bg-gray-50 pt-20 md:pt-24 flex items-center justify-center">
+        <div className="text-center px-4">
+          <div className="text-6xl mb-4">🛒</div>
+          <h1 className="text-2xl font-bold text-gray-900 mb-2">Your cart is empty</h1>
+          <p className="text-gray-500 mb-6">Add some products before checking out</p>
+          <button onClick={() => setCurrentPage("shop")}
+            className="px-8 py-3.5 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition-colors">
+            Browse Products
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50 pt-20 md:pt-24">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
+        {/* Steps */}
+        <div className="flex items-center justify-center gap-2 mb-10">
+          {[
+            { num: 1, label: "Shipping" },
+            { num: 2, label: "Payment" },
+            { num: 3, label: "Review" },
+          ].map((s, i) => (
+            <div key={s.num} className="flex items-center">
+              <button onClick={() => s.num < step ? setStep(s.num as 1 | 2 | 3) : null}
+                className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${step >= s.num ? "bg-indigo-600 text-white" : "bg-gray-200 text-gray-500"}`}>
+                <span className="w-6 h-6 rounded-full border-2 border-current flex items-center justify-center text-xs">
+                  {step > s.num ? "✓" : s.num}
+                </span>
+                <span className="hidden sm:inline">{s.label}</span>
+              </button>
+              {i < 2 && <div className={`w-8 md:w-16 h-0.5 mx-2 ${step > s.num ? "bg-indigo-600" : "bg-gray-200"}`} />}
+            </div>
+          ))}
+        </div>
+
+        <div className="grid md:grid-cols-5 gap-8">
+          {/* Form */}
+          <div className="md:col-span-3">
+            <div className="bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100">
+              {step === 1 && (
+                <div className="space-y-6">
+                  <h2 className="text-xl font-bold text-gray-900">Shipping Information</h2>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">Email Address</label>
+                    <input type="email" value={formData.email} onChange={e => handleInput("email", e.target.value)}
+                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm" placeholder="john@example.com" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">First Name</label>
+                      <input type="text" value={formData.firstName} onChange={e => handleInput("firstName", e.target.value)}
+                        className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm" placeholder="John" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">Last Name</label>
+                      <input type="text" value={formData.lastName} onChange={e => handleInput("lastName", e.target.value)}
+                        className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm" placeholder="Doe" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">Street Address</label>
+                    <input type="text" value={formData.address} onChange={e => handleInput("address", e.target.value)}
+                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm" placeholder="123 Main Street" />
+                  </div>
+                  <div className="grid grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">City</label>
+                      <input type="text" value={formData.city} onChange={e => handleInput("city", e.target.value)}
+                        className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm" placeholder="New York" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">State</label>
+                      <input type="text" value={formData.state} onChange={e => handleInput("state", e.target.value)}
+                        className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm" placeholder="NY" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">ZIP Code</label>
+                      <input type="text" value={formData.zip} onChange={e => handleInput("zip", e.target.value)}
+                        className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm" placeholder="10001" />
+                    </div>
+                  </div>
+                  <button onClick={() => setStep(2)}
+                    className="w-full py-3.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-semibold rounded-xl shadow-lg shadow-indigo-200 hover:shadow-indigo-300 transition-all hover:scale-[1.02] active:scale-[0.98]">
+                    Continue to Payment
+                  </button>
+                </div>
+              )}
+
+              {step === 2 && (
+                <div className="space-y-6">
+                  <h2 className="text-xl font-bold text-gray-900">Payment Details</h2>
+                  <div className="flex items-center gap-3 p-4 bg-indigo-50 rounded-xl">
+                    <svg className="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
+                    <span className="text-sm text-indigo-700 font-medium">Your payment information is encrypted and secure</span>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">Name on Card</label>
+                    <input type="text" value={formData.cardName} onChange={e => handleInput("cardName", e.target.value)}
+                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm" placeholder="John Doe" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">Card Number</label>
+                    <input type="text" value={formData.cardNumber} onChange={e => handleInput("cardNumber", e.target.value)}
+                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm font-mono" placeholder="4242 4242 4242 4242" maxLength={19} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">Expiry Date</label>
+                      <input type="text" value={formData.cardExpiry} onChange={e => handleInput("cardExpiry", e.target.value)}
+                        className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm font-mono" placeholder="MM/YY" maxLength={5} />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">CVC</label>
+                      <input type="text" value={formData.cardCvc} onChange={e => handleInput("cardCvc", e.target.value)}
+                        className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm font-mono" placeholder="123" maxLength={4} />
+                    </div>
+                  </div>
+                  <div className="flex gap-3">
+                    <button onClick={() => setStep(1)} className="flex-1 py-3.5 bg-gray-100 text-gray-700 font-semibold rounded-xl hover:bg-gray-200 transition-colors">Back</button>
+                    <button onClick={() => setStep(3)} className="flex-[2] py-3.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-semibold rounded-xl shadow-lg shadow-indigo-200 hover:shadow-indigo-300 transition-all hover:scale-[1.02] active:scale-[0.98]">
+                      Review Order
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {step === 3 && (
+                <div className="space-y-6">
+                  <h2 className="text-xl font-bold text-gray-900">Review Your Order</h2>
+                  <div className="space-y-4">
+                    <div className="p-4 bg-gray-50 rounded-xl">
+                      <h3 className="text-sm font-semibold text-gray-700 mb-2">Shipping to:</h3>
+                      <p className="text-sm text-gray-600">{formData.firstName || "John"} {formData.lastName || "Doe"}</p>
+                      <p className="text-sm text-gray-600">{formData.address || "123 Main Street"}</p>
+                      <p className="text-sm text-gray-600">{formData.city || "New York"}, {formData.state || "NY"} {formData.zip || "10001"}</p>
+                    </div>
+                    <div className="p-4 bg-gray-50 rounded-xl">
+                      <h3 className="text-sm font-semibold text-gray-700 mb-2">Payment:</h3>
+                      <p className="text-sm text-gray-600 font-mono">•••• •••• •••• {(formData.cardNumber || "4242").slice(-4)}</p>
+                    </div>
+                    <div className="space-y-3">
+                      {items.map(item => (
+                        <div key={item.product.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
+                          <img src={item.product.image} alt="" className="w-14 h-14 object-cover rounded-lg" />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-gray-900 truncate">{item.product.name}</p>
+                            <p className="text-xs text-gray-500">Qty: {item.quantity}</p>
+                          </div>
+                          <span className="text-sm font-semibold text-gray-900">${(item.product.price * item.quantity).toFixed(2)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex gap-3">
+                    <button onClick={() => setStep(2)} className="flex-1 py-3.5 bg-gray-100 text-gray-700 font-semibold rounded-xl hover:bg-gray-200 transition-colors">Back</button>
+                    <button onClick={handlePlaceOrder}
+                      className="flex-[2] py-3.5 bg-gradient-to-r from-green-500 to-emerald-600 text-white font-semibold rounded-xl shadow-lg shadow-green-200 hover:shadow-green-300 transition-all hover:scale-[1.02] active:scale-[0.98]">
+                      Place Order — ${orderTotal.toFixed(2)}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Order Summary */}
+          <div className="md:col-span-2">
+            <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 sticky top-28">
+              <h3 className="text-lg font-bold text-gray-900 mb-4">Order Summary</h3>
+              <div className="space-y-3 mb-6 max-h-64 overflow-y-auto">
+                {items.map(item => (
+                  <div key={item.product.id} className="flex items-center gap-3">
+                    <div className="relative">
+                      <img src={item.product.image} alt="" className="w-12 h-12 object-cover rounded-lg" />
+                      <span className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-gray-500 text-white text-xs rounded-full flex items-center justify-center">{item.quantity}</span>
+                    </div>
+                    <span className="flex-1 text-sm text-gray-700 truncate">{item.product.name}</span>
+                    <span className="text-sm font-medium text-gray-900">${(item.product.price * item.quantity).toFixed(2)}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="border-t border-gray-100 pt-4 space-y-3">
+                <div className="flex justify-between text-sm"><span className="text-gray-500">Subtotal</span><span className="text-gray-900">${totalPrice.toFixed(2)}</span></div>
+                <div className="flex justify-between text-sm"><span className="text-gray-500">Shipping</span><span className={shipping === 0 ? "text-green-600 font-medium" : "text-gray-900"}>{shipping === 0 ? "Free" : `$${shipping.toFixed(2)}`}</span></div>
+                <div className="flex justify-between text-sm"><span className="text-gray-500">Tax</span><span className="text-gray-900">${tax.toFixed(2)}</span></div>
+                <div className="border-t border-gray-100 pt-3 flex justify-between"><span className="font-semibold text-gray-900">Total</span><span className="text-xl font-bold text-gray-900">${orderTotal.toFixed(2)}</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Footer
+const Footer = () => (
+  <footer className="bg-gray-900 text-gray-400">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
+        <div className="col-span-2 md:col-span-1">
+          <div className="flex items-center gap-2 mb-4">
+            <div className="w-9 h-9 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex items-center justify-center">
+              <span className="text-white font-bold">S</span>
+            </div>
+            <span className="text-xl font-bold text-white">Storemart</span>
+          </div>
+          <p className="text-sm leading-relaxed">Premium quality products for your everyday life. Curated with care, delivered with love.</p>
+        </div>
+        {[
+          { title: "Shop", links: ["All Products", "New Arrivals", "Best Sellers", "Sale"] },
+          { title: "Company", links: ["About Us", "Careers", "Press", "Blog"] },
+          { title: "Support", links: ["Help Center", "Shipping Info", "Returns", "Contact"] },
+        ].map(section => (
+          <div key={section.title}>
+            <h3 className="text-white font-semibold mb-4">{section.title}</h3>
+            <ul className="space-y-2">
+              {section.links.map(link => (
+                <li key={link}><button className="text-sm hover:text-white transition-colors">{link}</button></li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-gray-800 mt-12 pt-8 flex flex-col md:flex-row justify-between items-center gap-4">
+        <p className="text-sm">© 2024 Storemart. All rights reserved.</p>
+        <div className="flex gap-4">
+          {["Privacy Policy", "Terms of Service", "Cookie Policy"].map(link => (
+            <button key={link} className="text-sm hover:text-white transition-colors">{link}</button>
+          ))}
+        </div>
+      </div>
+    </div>
+  </footer>
+);
+
+// ==================== MAIN APP ====================
+export default function App() {
+  const [currentPage, setCurrentPage] = useState("home");
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [currentPage]);
+
+  return (
+    <CartProvider>
+      <div className="min-h-screen bg-white font-sans antialiased">
+        <style>{`
+          @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+          * { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+          @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+          @keyframes fadeIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+          .animate-slideIn { animation: slideIn 0.3s ease-out; }
+          .animate-fadeIn { animation: fadeIn 0.3s ease-out; }
+          .scrollbar-hide::-webkit-scrollbar { display: none; }
+          .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+          .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        `}</style>
+
+        <Navigation currentPage={currentPage} setCurrentPage={setCurrentPage} setSelectedProduct={setSelectedProduct} />
+
+        {currentPage === "home" && <HomePage setCurrentPage={setCurrentPage} setSelectedProduct={setSelectedProduct} />}
+        {currentPage === "shop" && <ShopPage setCurrentPage={setCurrentPage} setSelectedProduct={setSelectedProduct} />}
+        {currentPage === "product" && selectedProduct && <ProductDetailPage product={selectedProduct} setCurrentPage={setCurrentPage} setSelectedProduct={setSelectedProduct} />}
+        {currentPage === "checkout" && <CheckoutPage setCurrentPage={setCurrentPage} />}
+
+        <Footer />
+
+        <SlideOutCart onCheckout={() => setCurrentPage("checkout")} />
+      </div>
+    </CartProvider>
+  );
+}
